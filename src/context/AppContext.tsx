@@ -269,7 +269,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const hasServiceAccess = useCallback(
     (service: ServiceType): boolean => {
       if (!currentRole || !currentUser || isLimitReached) return false;
+      // Admin users always have access to NEET Image Generator & File Converter
+      if (
+        currentRole.permissions.includes('admin_dashboard') &&
+        (service === 'neet_studio' || service === 'file_converter')
+      ) {
+        return true;
+      }
       if (!currentUser.allowedServices.includes(service)) return false;
+      // Non-admin users explicitly granted neet_studio or file_converter by Admin
+      if (service === 'neet_studio' || service === 'file_converter') {
+        return true;
+      }
       if (service === 'passport_studio') {
         return currentRole.permissions.includes('document_studio') || currentRole.permissions.includes('pvc_studio');
       }

@@ -38,7 +38,9 @@ import { PermissionKey, Role, ServiceType, User } from '../types/app';
 const SERVICE_OPTIONS: { key: ServiceType; label: string }[] = [
   { key: 'pvc_studio', label: 'PVC Card Studio' },
   { key: 'passport_studio', label: 'Passport Photo Print' },
+  { key: 'neet_studio', label: 'NEET Image Generator' },
   { key: 'document_studio', label: 'Document Studio' },
+  { key: 'file_converter', label: 'File Converter & PDF Merger' },
   { key: 'magic_eraser', label: 'Magic Eraser' },
   { key: 'export_files', label: 'Export / Print' },
 ];

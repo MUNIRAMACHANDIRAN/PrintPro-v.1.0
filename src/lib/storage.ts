@@ -58,7 +58,15 @@ export async function ensureSeededData(): Promise<void> {
       createdAt: '2026-01-01T09:00:00.000Z',
       accessLimit: null,
       accessUsed: 0,
-      allowedServices: ['pvc_studio', 'passport_studio', 'document_studio', 'magic_eraser', 'export_files'],
+      allowedServices: [
+        'pvc_studio',
+        'passport_studio',
+        'neet_studio',
+        'document_studio',
+        'file_converter',
+        'magic_eraser',
+        'export_files',
+      ],
     },
     {
       id: 'user_operator',

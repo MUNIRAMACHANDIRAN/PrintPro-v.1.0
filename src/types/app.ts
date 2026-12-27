@@ -29,7 +29,9 @@ export interface Role {
 export type ServiceType =
   | 'pvc_studio'
   | 'passport_studio'
+  | 'neet_studio'
   | 'document_studio'
+  | 'file_converter'
   | 'magic_eraser'
   | 'export_files';
 

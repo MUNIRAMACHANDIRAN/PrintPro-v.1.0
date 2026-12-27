@@ -132,7 +132,7 @@ const WorkspaceShell: React.FC = () => {
       subtitle: '80% Face & Signature',
       icon: <ScanFace className="w-4 h-4" />,
       perm: 'document_studio',
-      service: 'passport_studio',
+      service: 'neet_studio',
     },
     {
       id: 'documents',
@@ -148,7 +148,7 @@ const WorkspaceShell: React.FC = () => {
       subtitle: 'Merge & Convert Files',
       icon: <RefreshCw className="w-4 h-4" />,
       perm: 'document_studio',
-      service: 'document_studio',
+      service: 'file_converter',
     },
     {
       id: 'eraser',
@@ -201,7 +201,7 @@ const WorkspaceShell: React.FC = () => {
       );
     }
     if (activeTab === 'neet') {
-      return hasServiceAccess('passport_studio') ? (
+      return hasServiceAccess('neet_studio') ? (
         <NeetStudio />
       ) : (
         <AccessDeniedView moduleName="NEET Image Generator" />
@@ -215,7 +215,7 @@ const WorkspaceShell: React.FC = () => {
       );
     }
     if (activeTab === 'converter') {
-      return hasServiceAccess('document_studio') ? (
+      return hasServiceAccess('file_converter') ? (
         <FileConverterStudio />
       ) : (
         <AccessDeniedView moduleName="File Converter" />

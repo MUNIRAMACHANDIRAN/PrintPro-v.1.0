@@ -164,7 +164,7 @@ export interface PvcCardItem {
   mobileNumber?: string;
 }
 
-export type ActiveTab = 'pvc' | 'passport' | 'documents' | 'eraser' | 'admin';
+export type ActiveTab = 'pvc' | 'passport' | 'neet' | 'documents' | 'eraser' | 'admin';
 
 export interface ToastMessage {
   id: string;

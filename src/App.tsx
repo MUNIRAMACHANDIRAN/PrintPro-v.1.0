@@ -10,12 +10,14 @@ import {
   Menu,
   X,
   UserRound,
+  ScanFace,
 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { LoginScreen } from './components/LoginScreen';
 import { AdminDashboard } from './components/AdminDashboard';
 import { PvcCardStudio } from './components/PvcCardStudio';
 import { PassportStudio } from './components/PassportStudio';
+import { NeetStudio } from './components/NeetStudio';
 import { DocumentStudio } from './components/DocumentStudio';
 import { MagicEraserStudio } from './components/MagicEraserStudio';
 import { ToastContainer } from './components/ui/ToastContainer';
@@ -120,6 +122,14 @@ const WorkspaceShell: React.FC = () => {
       service: 'passport_studio',
     },
     {
+      id: 'neet',
+      label: 'NEET Image generated',
+      subtitle: '80% Face & Signature',
+      icon: <ScanFace className="w-4 h-4" />,
+      perm: 'document_studio',
+      service: 'passport_studio',
+    },
+    {
       id: 'documents',
       label: 'Document Studio',
       subtitle: 'Auto Crop & Convert',
@@ -175,6 +185,13 @@ const WorkspaceShell: React.FC = () => {
         <PassportStudio />
       ) : (
         <AccessDeniedView moduleName="Passport Photo Studio" />
+      );
+    }
+    if (activeTab === 'neet') {
+      return hasServiceAccess('passport_studio') ? (
+        <NeetStudio />
+      ) : (
+        <AccessDeniedView moduleName="NEET Image Generator" />
       );
     }
     if (activeTab === 'documents') {

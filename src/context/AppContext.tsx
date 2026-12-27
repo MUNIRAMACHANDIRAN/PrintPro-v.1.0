@@ -57,6 +57,8 @@ interface AppContextValue {
   extendUserLimit: (userId: string, newLimit: number | null, resetUsed?: boolean) => { ok: boolean; error?: string };
   login: (identifier: string, password: string, rememberMe: boolean) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
+  sessionWarningSeconds: number | null;
+  continueSession: () => void;
   createUser: (data: {
     fullName: string;
     username: string;
@@ -129,6 +131,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [printersSource, setPrintersSource] = useState<'system' | 'fallback'>('fallback');
   const [printersScanning, setPrintersScanning] = useState(false);
   const [defaultLocalPrinterId, setDefaultLocalPrinterId] = useState<string | null>(null);
+  const [sessionWarningSeconds, setSessionWarningSeconds] = useState<number | null>(null);
+  const [sessionRevision, setSessionRevision] = useState<number>(0);
 
   const pushToast = useCallback((type: ToastMessage['type'], title: string, message?: string) => {
     const id = generateId('toast');
@@ -435,9 +439,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const now = new Date();
-      const expires = new Date(
-        now.getTime() + (rememberMe ? 7 * 24 : Math.max(1, settings.sessionTimeoutMinutes / 60)) * 3600 * 1000
-      );
+      const expires = new Date(now.getTime() + 5 * 60 * 1000);
 
       saveSession({
         userId: target.id,
@@ -453,6 +455,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setUsers(updatedUsers);
       saveUsers(updatedUsers);
       setCurrentUserId(target.id);
+      setSessionWarningSeconds(null);
+      setSessionRevision((r) => r + 1);
 
       const role = roles.find((r) => r.id === target.roleId);
       if (role?.permissions.includes('admin_dashboard')) setActiveTab('admin');
@@ -478,9 +482,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       appendAudit('User Sign-Out', 'Auth', `${currentUser.fullName} ended session.`, 'info');
     }
     clearSession();
+    setSessionWarningSeconds(null);
     setCurrentUserId(null);
     pushToast('info', 'Signed out securely');
   }, [currentUser, appendAudit, pushToast]);
+
+  const continueSession = useCallback(() => {
+    const session = loadSession();
+    if (!currentUserId || !session) return;
+    const now = new Date();
+    const expires = new Date(now.getTime() + 5 * 60 * 1000);
+    saveSession({
+      ...session,
+      expiresAt: expires.toISOString(),
+    });
+    setSessionWarningSeconds(null);
+    setSessionRevision((r) => r + 1);
+    pushToast('success', 'Session Extended', 'Active session extended for 5 more minutes.');
+  }, [currentUserId, pushToast]);
+
+  // Enforce 5-minute active session limit with 40-second warning countdown popup
+  useEffect(() => {
+    if (!currentUserId) {
+      setSessionWarningSeconds(null);
+      return;
+    }
+
+    const FIVE_MIN_MS = 5 * 60 * 1000;
+    const WARN_MS = 40 * 1000;
+    const session = loadSession();
+    const rawRemaining = session
+      ? new Date(session.expiresAt).getTime() - Date.now()
+      : FIVE_MIN_MS;
+    const timeoutMs = Math.max(0, Math.min(FIVE_MIN_MS, rawRemaining));
+    const deadline = Date.now() + timeoutMs;
+
+    const expireSession = () => {
+      appendAudit(
+        'Session Timeout',
+        'Auth',
+        'Active session reached 5-minute limit and was automatically signed out.',
+        'info'
+      );
+      clearSession();
+      setSessionWarningSeconds(null);
+      setCurrentUserId(null);
+      pushToast('warning', 'Session Expired', 'Active session ended after 5 minutes. Please sign in again.');
+    };
+
+    const tick = () => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        expireSession();
+        return;
+      }
+      if (remaining <= WARN_MS) {
+        setSessionWarningSeconds(Math.ceil(remaining / 1000));
+      } else {
+        setSessionWarningSeconds(null);
+      }
+    };
+
+    tick();
+    const interval = window.setInterval(tick, 1000);
+
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [currentUserId, sessionRevision, appendAudit, pushToast]);
 
   const createUser: AppContextValue['createUser'] = async (data) => {
     if (!hasPermission('manage_users')) {
@@ -718,6 +787,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         extendUserLimit,
         login,
         logout,
+        sessionWarningSeconds,
+        continueSession,
         createUser,
         updateUser,
         deleteUser,

@@ -309,7 +309,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   defaultPaperType: 'pvc_glossy',
   requireWatermarkOnExport: false,
   watermarkText: 'AUTHORIZED PRINT COPY',
-  sessionTimeoutMinutes: 120,
+  sessionTimeoutMinutes: 5,
 };
 
 export function mmToPx(mm: number, dpi: number): number {

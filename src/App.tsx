@@ -11,6 +11,7 @@ import {
   X,
   UserRound,
   ScanFace,
+  Clock,
 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { LoginScreen } from './components/LoginScreen';
@@ -74,6 +75,8 @@ const WorkspaceShell: React.FC = () => {
     isLimitReached,
     remainingUses,
     logout,
+    sessionWarningSeconds,
+    continueSession,
   } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -366,6 +369,47 @@ const WorkspaceShell: React.FC = () => {
       </div>
 
       <ToastContainer />
+
+      {sessionWarningSeconds !== null && (
+        <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
+                <Clock className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900">Session Expiring Soon</h3>
+                  <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 font-mono text-xs font-bold">
+                    {sessionWarningSeconds}s
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  Your 5-minute active session is about to end. You will be automatically signed
+                  out in <span className="font-mono font-bold text-slate-900">{sessionWarningSeconds}s</span>.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={logout}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Close (Sign Out)
+              </button>
+              <button
+                type="button"
+                onClick={continueSession}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm cursor-pointer"
+              >
+                Continue Session
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

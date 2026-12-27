@@ -15,6 +15,7 @@ import {
   Calendar,
   Image as ImageIcon,
   Printer,
+  Fingerprint,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { fileToDataUrl, loadImageElement } from '../lib/imageProcessing';
@@ -33,8 +34,8 @@ import {
 } from '../lib/neetGenerator';
 import { printPages } from '../lib/exportEngine';
 
-type NeetMode = 'photo' | 'signature';
-type PhotoSizePreset = 'passport' | 'postcard';
+type NeetMode = 'photo' | 'signature' | 'thumb';
+type PhotoSizePreset = 'passport' | 'postcard' | 'custom';
 type JpegExtension = 'jpg' | 'jpeg';
 
 function getTodayFormatted(): string {
@@ -46,7 +47,7 @@ function getTodayFormatted(): string {
 }
 
 const PHOTO_PRESETS: Record<
-  PhotoSizePreset,
+  Exclude<PhotoSizePreset, 'custom'>,
   { label: string; width: number; height: number; desc: string }
 > = {
   passport: {
@@ -65,6 +66,25 @@ const PHOTO_PRESETS: Record<
 
 const SIG_WIDTH = 275;
 const SIG_HEIGHT = 118;
+const THUMB_WIDTH = 300;
+const THUMB_HEIGHT = 225;
+
+function createSampleThumbDataUrl(): string {
+  const c = document.createElement('canvas');
+  c.width = 400;
+  c.height = 300;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = '#1E3A8A';
+  ctx.lineWidth = 2.5;
+  for (let r = 12; r <= 78; r += 8) {
+    ctx.beginPath();
+    ctx.ellipse(200, 150, r * 0.72, r * 1.08, -0.08, 0.25, Math.PI * 1.9);
+    ctx.stroke();
+  }
+  return c.toDataURL('image/png');
+}
 
 function createSampleSignatureDataUrl(): string {
   const c = document.createElement('canvas');
@@ -106,6 +126,8 @@ export const NeetStudio: React.FC = () => {
     generateSampleEraserPortrait()
   );
   const [photoPreset, setPhotoPreset] = useState<PhotoSizePreset>('passport');
+  const [customPhotoW, setCustomPhotoW] = useState<number>(600);
+  const [customPhotoH, setCustomPhotoH] = useState<number>(800);
   const [highResDpi, setHighResDpi] = useState<300 | 600>(600);
   const [photoSharpness, setPhotoSharpness] = useState<number>(25);
   const [photoZoom, setPhotoZoom] = useState<number>(1.2);
@@ -122,6 +144,9 @@ export const NeetStudio: React.FC = () => {
 
   // --- Signature state ---
   const [sigSrc, setSigSrc] = useState<string>(() => createSampleSignatureDataUrl());
+  const [sigUseCustomSize, setSigUseCustomSize] = useState<boolean>(false);
+  const [customSigW, setCustomSigW] = useState<number>(SIG_WIDTH);
+  const [customSigH, setCustomSigH] = useState<number>(SIG_HEIGHT);
   const [sigZoom, setSigZoom] = useState<number>(1.0);
   const [sigOffsetX, setSigOffsetX] = useState<number>(0);
   const [sigOffsetY, setSigOffsetY] = useState<number>(0);
@@ -130,8 +155,22 @@ export const NeetStudio: React.FC = () => {
   const [sigTargetKb, setSigTargetKb] = useState<number>(35);
   const [sigResult, setSigResult] = useState<JpegEncodeResult | null>(null);
 
+  // --- Thumb Impression state ---
+  const [thumbSrc, setThumbSrc] = useState<string>(() => createSampleThumbDataUrl());
+  const [thumbUseCustomSize, setThumbUseCustomSize] = useState<boolean>(false);
+  const [customThumbW, setCustomThumbW] = useState<number>(THUMB_WIDTH);
+  const [customThumbH, setCustomThumbH] = useState<number>(THUMB_HEIGHT);
+  const [thumbZoom, setThumbZoom] = useState<number>(1.0);
+  const [thumbOffsetX, setThumbOffsetX] = useState<number>(0);
+  const [thumbOffsetY, setThumbOffsetY] = useState<number>(0);
+  const [thumbCleanBg, setThumbCleanBg] = useState<boolean>(true);
+  const [thumbContrast, setThumbContrast] = useState<number>(40);
+  const [thumbTargetKb, setThumbTargetKb] = useState<number>(50);
+  const [thumbResult, setThumbResult] = useState<JpegEncodeResult | null>(null);
+
   const photoInputRef = useRef<HTMLInputElement>(null);
   const sigInputRef = useRef<HTMLInputElement>(null);
+  const thumbInputRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
     null
   );
@@ -140,10 +179,15 @@ export const NeetStudio: React.FC = () => {
   const renderPhotoOutput = useCallback(async () => {
     try {
       const img = await loadImageElement(photoWorkingSrc);
-      const spec = PHOTO_PRESETS[photoPreset];
       const dpiScale = highResDpi === 600 ? 2 : 1;
-      const outW = spec.width * dpiScale;
-      const outH = spec.height * dpiScale;
+      const outW =
+        photoPreset === 'custom'
+          ? Math.max(100, Math.min(4000, Math.round(customPhotoW || 600)))
+          : PHOTO_PRESETS[photoPreset].width * dpiScale;
+      const outH =
+        photoPreset === 'custom'
+          ? Math.max(100, Math.min(4000, Math.round(customPhotoH || 800)))
+          : PHOTO_PRESETS[photoPreset].height * dpiScale;
       const canvas = document.createElement('canvas');
       canvas.width = outW;
       canvas.height = outH;
@@ -222,6 +266,8 @@ export const NeetStudio: React.FC = () => {
   }, [
     photoWorkingSrc,
     photoPreset,
+    customPhotoW,
+    customPhotoH,
     highResDpi,
     photoSharpness,
     photoZoom,
@@ -244,7 +290,13 @@ export const NeetStudio: React.FC = () => {
   const renderSigOutput = useCallback(async () => {
     try {
       const img = await loadImageElement(sigSrc);
-      const canvas = enhanceSignatureCanvas(img, SIG_WIDTH, SIG_HEIGHT, {
+      const w = sigUseCustomSize
+        ? Math.max(80, Math.min(2000, Math.round(customSigW || SIG_WIDTH)))
+        : SIG_WIDTH;
+      const h = sigUseCustomSize
+        ? Math.max(40, Math.min(2000, Math.round(customSigH || SIG_HEIGHT)))
+        : SIG_HEIGHT;
+      const canvas = enhanceSignatureCanvas(img, w, h, {
         zoom: sigZoom,
         offsetX: sigOffsetX,
         offsetY: sigOffsetY,
@@ -260,7 +312,18 @@ export const NeetStudio: React.FC = () => {
     } catch {
       // Ignore transient decode errors
     }
-  }, [sigSrc, sigZoom, sigOffsetX, sigOffsetY, sigContrast, sigCleanBg, sigTargetKb]);
+  }, [
+    sigSrc,
+    sigUseCustomSize,
+    customSigW,
+    customSigH,
+    sigZoom,
+    sigOffsetX,
+    sigOffsetY,
+    sigContrast,
+    sigCleanBg,
+    sigTargetKb,
+  ]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -268,6 +331,52 @@ export const NeetStudio: React.FC = () => {
     }, 90);
     return () => clearTimeout(t);
   }, [renderSigOutput]);
+
+  // Render & encode NEET Thumb Impression
+  const renderThumbOutput = useCallback(async () => {
+    try {
+      const img = await loadImageElement(thumbSrc);
+      const w = thumbUseCustomSize
+        ? Math.max(80, Math.min(2000, Math.round(customThumbW || THUMB_WIDTH)))
+        : THUMB_WIDTH;
+      const h = thumbUseCustomSize
+        ? Math.max(80, Math.min(2000, Math.round(customThumbH || THUMB_HEIGHT)))
+        : THUMB_HEIGHT;
+      const canvas = enhanceSignatureCanvas(img, w, h, {
+        zoom: thumbZoom,
+        offsetX: thumbOffsetX,
+        offsetY: thumbOffsetY,
+        contrastBoost: thumbContrast,
+        cleanWhiteBg: thumbCleanBg,
+      });
+      const encoded = await encodeJpegWithinSizeRange(canvas, {
+        minKb: 10,
+        maxKb: 200,
+        targetKb: thumbTargetKb,
+      });
+      setThumbResult(encoded);
+    } catch {
+      // Ignore transient decode errors
+    }
+  }, [
+    thumbSrc,
+    thumbUseCustomSize,
+    customThumbW,
+    customThumbH,
+    thumbZoom,
+    thumbOffsetX,
+    thumbOffsetY,
+    thumbContrast,
+    thumbCleanBg,
+    thumbTargetKb,
+  ]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void renderThumbOutput();
+    }, 90);
+    return () => clearTimeout(t);
+  }, [renderThumbOutput]);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -298,6 +407,26 @@ export const NeetStudio: React.FC = () => {
       pushToast('success', 'Signature Loaded', `${file.name} fitted to ${SIG_WIDTH}×${SIG_HEIGHT} px.`);
     } catch {
       pushToast('error', 'Upload Failed', 'Could not read the selected signature image.');
+    }
+    e.target.value = '';
+  };
+
+  const handleThumbUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const url = await fileToDataUrl(file);
+      setThumbSrc(url);
+      setThumbZoom(1.0);
+      setThumbOffsetX(0);
+      setThumbOffsetY(0);
+      pushToast(
+        'success',
+        'Thumb Impression Loaded',
+        `${file.name} fitted to ${THUMB_WIDTH}×${THUMB_HEIGHT} px.`
+      );
+    } catch {
+      pushToast('error', 'Upload Failed', 'Could not read the selected thumb impression image.');
     }
     e.target.value = '';
   };
@@ -344,17 +473,25 @@ export const NeetStudio: React.FC = () => {
     }
   };
 
-  const activeResult = mode === 'photo' ? photoResult : sigResult;
+  const activeResult =
+    mode === 'photo' ? photoResult : mode === 'signature' ? sigResult : thumbResult;
 
   const triggerDownload = (ext: JpegExtension) => {
     if (!activeResult) return;
-    const jobLabel = mode === 'photo' ? 'NEET Photograph' : 'NEET Signature';
+    const jobLabel =
+      mode === 'photo'
+        ? 'NEET Photograph'
+        : mode === 'signature'
+        ? 'NEET Signature'
+        : 'NEET Thumb Impression';
     if (!consumeAccessUse(`NEET Export: ${jobLabel}`)) return;
 
     const filename =
       mode === 'photo'
-        ? `NEET_Photo_${photoPreset}_${activeResult.sizeKb}KB.${ext}`
-        : `NEET_Signature_275x118_${activeResult.sizeKb}KB.${ext}`;
+        ? `NEET_Photo_${photoPreset}_${activeResult.width}x${activeResult.height}_${activeResult.sizeKb}KB.${ext}`
+        : mode === 'signature'
+        ? `NEET_Signature_${activeResult.width}x${activeResult.height}_${activeResult.sizeKb}KB.${ext}`
+        : `NEET_Thumb_${activeResult.width}x${activeResult.height}_${activeResult.sizeKb}KB.${ext}`;
 
     const a = document.createElement('a');
     a.href = activeResult.dataUrl;
@@ -396,15 +533,38 @@ export const NeetStudio: React.FC = () => {
     const ctx = c.getContext('2d')!;
     ctx.drawImage(img, 0, 0);
 
-    const wMm = mode === 'photo' ? (photoPreset === 'passport' ? 35 : 101.6) : 50;
-    const hMm = mode === 'photo' ? (photoPreset === 'passport' ? 45 : 152.4) : 21.5;
+    const wMm =
+      mode === 'photo'
+        ? photoPreset === 'postcard'
+          ? 101.6
+          : 35
+        : mode === 'signature'
+        ? 50
+        : 45;
+    const hMm =
+      mode === 'photo'
+        ? photoPreset === 'postcard'
+          ? 152.4
+          : 45
+        : mode === 'signature'
+        ? 21.5
+        : 33.75;
 
     printPages(
       [{ canvas: c, widthMm: wMm, heightMm: hMm }],
-      mode === 'photo' ? 'NEET Photo' : 'NEET Signature'
+      mode === 'photo'
+        ? 'NEET Photo'
+        : mode === 'signature'
+        ? 'NEET Signature'
+        : 'NEET Thumb Impression'
     );
     logPrintJob({
-      jobName: mode === 'photo' ? `NEET_Photo_${photoPreset}` : 'NEET_Signature_275x118',
+      jobName:
+        mode === 'photo'
+          ? `NEET_Photo_${photoPreset}`
+          : mode === 'signature'
+          ? 'NEET_Signature'
+          : 'NEET_Thumb',
       studio: 'Passport Studio',
       paperSize: `${activeResult.width}x${activeResult.height} px`,
       printerName: 'System Print',
@@ -420,8 +580,8 @@ export const NeetStudio: React.FC = () => {
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
-      origX: mode === 'photo' ? photoOffsetX : sigOffsetX,
-      origY: mode === 'photo' ? photoOffsetY : sigOffsetY,
+      origX: mode === 'photo' ? photoOffsetX : mode === 'signature' ? sigOffsetX : thumbOffsetX,
+      origY: mode === 'photo' ? photoOffsetY : mode === 'signature' ? sigOffsetY : thumbOffsetY,
     };
   };
 
@@ -434,9 +594,12 @@ export const NeetStudio: React.FC = () => {
     if (mode === 'photo') {
       setPhotoOffsetX(Number(nextX.toFixed(3)));
       setPhotoOffsetY(Number(nextY.toFixed(3)));
-    } else {
+    } else if (mode === 'signature') {
       setSigOffsetX(Number(nextX.toFixed(3)));
       setSigOffsetY(Number(nextY.toFixed(3)));
+    } else {
+      setThumbOffsetX(Number(nextX.toFixed(3)));
+      setThumbOffsetY(Number(nextY.toFixed(3)));
     }
   };
 
@@ -446,8 +609,10 @@ export const NeetStudio: React.FC = () => {
 
   const summaryText = activeResult
     ? mode === 'photo'
-      ? `NEET Photo (${PHOTO_PRESETS[photoPreset].label}) • ${activeResult.width}×${activeResult.height} px • ${activeResult.sizeKb} KB • 80% Face`
-      : `NEET Signature • ${activeResult.width}×${activeResult.height} px • ${activeResult.sizeKb} KB`
+      ? `NEET Photo (${photoPreset === 'custom' ? 'Custom' : PHOTO_PRESETS[photoPreset].label}) • ${activeResult.width}×${activeResult.height} px • ${activeResult.sizeKb} KB`
+      : mode === 'signature'
+      ? `NEET Signature • ${activeResult.width}×${activeResult.height} px • ${activeResult.sizeKb} KB`
+      : `NEET Thumb Impression • ${activeResult.width}×${activeResult.height} px • ${activeResult.sizeKb} KB`
     : 'Preparing NEET preview…';
 
   return (
@@ -457,23 +622,23 @@ export const NeetStudio: React.FC = () => {
         {/* Left Controls Panel */}
         <div className="w-full lg:w-[320px] xl:w-[340px] bg-white border-r border-slate-200 overflow-y-auto shrink-0 p-4 space-y-4">
           {/* Mode Switcher */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100">
             <button
               type="button"
               onClick={() => setMode('photo')}
-              className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                 mode === 'photo'
                   ? 'bg-white text-blue-700 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <UserRound className="w-3.5 h-3.5" />
-              NEET Photo (80%)
+              Photo
             </button>
             <button
               type="button"
               onClick={() => setMode('signature')}
-              className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                 mode === 'signature'
                   ? 'bg-white text-blue-700 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
@@ -481,6 +646,18 @@ export const NeetStudio: React.FC = () => {
             >
               <PenTool className="w-3.5 h-3.5" />
               Signature
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('thumb')}
+              className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                mode === 'thumb'
+                  ? 'bg-white text-blue-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Fingerprint className="w-3.5 h-3.5" />
+              Thumb
             </button>
           </div>
 
@@ -562,8 +739,8 @@ export const NeetStudio: React.FC = () => {
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   2. Output Photo Size
                 </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['passport', 'postcard'] as PhotoSizePreset[]).map((key) => {
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['passport', 'postcard'] as const).map((key) => {
                     const p = PHOTO_PRESETS[key];
                     const scale = highResDpi === 600 ? 2 : 1;
                     const active = photoPreset === key;
@@ -578,34 +755,81 @@ export const NeetStudio: React.FC = () => {
                             : 'border-slate-200 hover:border-slate-300 text-slate-700'
                         }`}
                       >
-                        <p className="text-[11px] font-semibold">{p.label}</p>
-                        <p className="text-[10px] text-slate-500 mt-0.5">
-                          {p.width * scale} × {p.height * scale} px
+                        <p className="text-[11px] font-semibold leading-tight">
+                          {key === 'passport' ? 'Passport' : 'Postcard'}
+                        </p>
+                        <p className="text-[9px] text-slate-500 mt-0.5">
+                          {p.width * scale}×{p.height * scale}
                         </p>
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    onClick={() => setPhotoPreset('custom')}
+                    className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                      photoPreset === 'custom'
+                        ? 'border-blue-600 bg-blue-50/70 text-blue-900'
+                        : 'border-slate-200 hover:border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    <p className="text-[11px] font-semibold leading-tight">Custom</p>
+                    <p className="text-[9px] text-slate-500 mt-0.5">
+                      {customPhotoW}×{customPhotoH}
+                    </p>
+                  </button>
                 </div>
 
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[11px] font-semibold text-slate-600">Resolution</span>
-                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
-                    {([300, 600] as const).map((dpi) => (
-                      <button
-                        key={dpi}
-                        type="button"
-                        onClick={() => setHighResDpi(dpi)}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
-                          highResDpi === dpi
-                            ? 'bg-white text-blue-700 shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {dpi} DPI {dpi === 600 ? '(HD)' : ''}
-                      </button>
-                    ))}
+                {photoPreset === 'custom' ? (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                        Width (px)
+                      </label>
+                      <input
+                        type="number"
+                        min={100}
+                        max={4000}
+                        value={customPhotoW}
+                        onChange={(e) => setCustomPhotoW(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                        Height (px)
+                      </label>
+                      <input
+                        type="number"
+                        min={100}
+                        max={4000}
+                        value={customPhotoH}
+                        onChange={(e) => setCustomPhotoH(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono text-slate-900"
+                      />
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] font-semibold text-slate-600">Resolution</span>
+                    <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
+                      {([300, 600] as const).map((dpi) => (
+                        <button
+                          key={dpi}
+                          type="button"
+                          onClick={() => setHighResDpi(dpi)}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                            highResDpi === dpi
+                              ? 'bg-white text-blue-700 shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {dpi} DPI {dpi === 600 ? '(HD)' : ''}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 3. 80% Face Framing */}
@@ -742,7 +966,7 @@ export const NeetStudio: React.FC = () => {
                 )}
               </div>
             </>
-          ) : (
+          ) : mode === 'signature' ? (
             <>
               {/* Signature Upload */}
               <div className="space-y-2">
@@ -766,10 +990,75 @@ export const NeetStudio: React.FC = () => {
                 </button>
               </div>
 
+              {/* Signature Size Preset / Custom */}
+              <div className="space-y-2 pt-3 border-t border-slate-100">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  2. Dimensions (px)
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSigUseCustomSize(false)}
+                    className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                      !sigUseCustomSize
+                        ? 'border-blue-600 bg-blue-50/70 text-blue-900'
+                        : 'border-slate-200 hover:border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    <p className="text-[11px] font-semibold">NEET Default</p>
+                    <p className="text-[10px] text-slate-500">275 × 118 px</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSigUseCustomSize(true)}
+                    className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                      sigUseCustomSize
+                        ? 'border-blue-600 bg-blue-50/70 text-blue-900'
+                        : 'border-slate-200 hover:border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    <p className="text-[11px] font-semibold">Custom Size</p>
+                    <p className="text-[10px] text-slate-500">
+                      {customSigW} × {customSigH} px
+                    </p>
+                  </button>
+                </div>
+                {sigUseCustomSize && (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                        Width (px)
+                      </label>
+                      <input
+                        type="number"
+                        min={80}
+                        max={2000}
+                        value={customSigW}
+                        onChange={(e) => setCustomSigW(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                        Height (px)
+                      </label>
+                      <input
+                        type="number"
+                        min={40}
+                        max={2000}
+                        value={customSigH}
+                        onChange={(e) => setCustomSigH(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono text-slate-900"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Signature Adjustments */}
               <div className="space-y-3 pt-3 border-t border-slate-100">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  2. Clean &amp; Fit (275 × 118 px)
+                  3. Clean &amp; Fit
                 </p>
                 <label className="flex items-center justify-between text-xs font-semibold text-slate-700 cursor-pointer">
                   <span>Clean White Background</span>
@@ -863,6 +1152,176 @@ export const NeetStudio: React.FC = () => {
                 </div>
               </div>
             </>
+          ) : (
+            <>
+              {/* Thumb Impression Upload */}
+              <div className="space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  1. Upload Thumb Impression
+                </p>
+                <input
+                  ref={thumbInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleThumbUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => thumbInputRef.current?.click()}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border-2 border-dashed border-slate-300 hover:border-blue-500 hover:bg-blue-50/40 text-xs font-semibold text-slate-700 transition-all cursor-pointer"
+                >
+                  <Upload className="w-4 h-4 text-blue-600" />
+                  Upload Thumb Impression
+                </button>
+              </div>
+
+              {/* Thumb Size Preset / Custom */}
+              <div className="space-y-2 pt-3 border-t border-slate-100">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  2. Dimensions (px)
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setThumbUseCustomSize(false)}
+                    className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                      !thumbUseCustomSize
+                        ? 'border-blue-600 bg-blue-50/70 text-blue-900'
+                        : 'border-slate-200 hover:border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    <p className="text-[11px] font-semibold">NEET Default</p>
+                    <p className="text-[10px] text-slate-500">300 × 225 px</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setThumbUseCustomSize(true)}
+                    className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                      thumbUseCustomSize
+                        ? 'border-blue-600 bg-blue-50/70 text-blue-900'
+                        : 'border-slate-200 hover:border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    <p className="text-[11px] font-semibold">Custom Size</p>
+                    <p className="text-[10px] text-slate-500">
+                      {customThumbW} × {customThumbH} px
+                    </p>
+                  </button>
+                </div>
+                {thumbUseCustomSize && (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                        Width (px)
+                      </label>
+                      <input
+                        type="number"
+                        min={80}
+                        max={2000}
+                        value={customThumbW}
+                        onChange={(e) => setCustomThumbW(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                        Height (px)
+                      </label>
+                      <input
+                        type="number"
+                        min={80}
+                        max={2000}
+                        value={customThumbH}
+                        onChange={(e) => setCustomThumbH(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono text-slate-900"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Thumb Adjustments */}
+              <div className="space-y-3 pt-3 border-t border-slate-100">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  3. Clean &amp; Fit
+                </p>
+                <label className="flex items-center justify-between text-xs font-semibold text-slate-700 cursor-pointer">
+                  <span>Clean White Background</span>
+                  <input
+                    type="checkbox"
+                    checked={thumbCleanBg}
+                    onChange={(e) => setThumbCleanBg(e.target.checked)}
+                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  />
+                </label>
+
+                <div>
+                  <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
+                    <span>Ridge / Ink Contrast</span>
+                    <span className="font-mono font-semibold">{thumbContrast}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={thumbContrast}
+                    onChange={(e) => setThumbContrast(Number(e.target.value))}
+                    className="w-full accent-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
+                    <span>Thumb Zoom</span>
+                    <span className="font-mono font-semibold">{thumbZoom.toFixed(2)}×</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2.4}
+                    step={0.05}
+                    value={thumbZoom}
+                    onChange={(e) => setThumbZoom(Number(e.target.value))}
+                    className="w-full accent-blue-600"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
+                      <span>Pan X</span>
+                      <span className="font-mono">{Math.round(thumbOffsetX * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-0.35}
+                      max={0.35}
+                      step={0.01}
+                      value={thumbOffsetX}
+                      onChange={(e) => setThumbOffsetX(Number(e.target.value))}
+                      className="w-full accent-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
+                      <span>Pan Y</span>
+                      <span className="font-mono">{Math.round(thumbOffsetY * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-0.35}
+                      max={0.35}
+                      step={0.01}
+                      value={thumbOffsetY}
+                      onChange={(e) => setThumbOffsetY(Number(e.target.value))}
+                      className="w-full accent-blue-600"
+                    />
+                  </div>
+                </div>
+              </div>
+            </>
           )}
         </div>
 
@@ -889,8 +1348,18 @@ export const NeetStudio: React.FC = () => {
                 onPointerCancel={endDrag}
                 className="relative bg-white rounded-xl shadow-2xl border border-slate-300 overflow-hidden select-none cursor-grab active:cursor-grabbing"
                 style={{
-                  width: photoPreset === 'passport' ? 270 : 250,
-                  height: photoPreset === 'passport' ? 347 : 375,
+                  width:
+                    photoPreset === 'custom'
+                      ? Math.min(340, Math.max(180, Math.round(340 * (customPhotoW / Math.max(1, customPhotoH)))))
+                      : photoPreset === 'passport'
+                      ? 270
+                      : 250,
+                  height:
+                    photoPreset === 'custom'
+                      ? Math.min(360, Math.max(180, Math.round(340 * (customPhotoH / Math.max(1, customPhotoW)))))
+                      : photoPreset === 'passport'
+                      ? 347
+                      : 375,
                 }}
               >
                 {photoResult && (
@@ -925,11 +1394,13 @@ export const NeetStudio: React.FC = () => {
                 )}
               </div>
             </div>
-          ) : (
+          ) : mode === 'signature' ? (
             <div className="flex flex-col items-center">
               <div className="flex items-center gap-2 mb-2.5 px-3 py-1 rounded-full bg-white/90 border border-slate-200 shadow-sm text-[11px] font-medium text-slate-600">
                 <Move className="w-3.5 h-3.5 text-blue-600" />
-                <span>Drag signature to center inside 275×118 frame</span>
+                <span>
+                  Drag signature to center inside {sigUseCustomSize ? `${customSigW}×${customSigH}` : '275×118'} frame
+                </span>
               </div>
 
               <div
@@ -944,6 +1415,34 @@ export const NeetStudio: React.FC = () => {
                   <img
                     src={sigResult.dataUrl}
                     alt="NEET Signature Preview"
+                    draggable={false}
+                    className="w-full h-full object-contain pointer-events-none border border-dashed border-slate-300"
+                  />
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center">
+              <div className="flex items-center gap-2 mb-2.5 px-3 py-1 rounded-full bg-white/90 border border-slate-200 shadow-sm text-[11px] font-medium text-slate-600">
+                <Move className="w-3.5 h-3.5 text-blue-600" />
+                <span>
+                  Drag thumb impression to center inside{' '}
+                  {thumbUseCustomSize ? `${customThumbW}×${customThumbH}` : '300×225'} frame
+                </span>
+              </div>
+
+              <div
+                onPointerDown={startDrag}
+                onPointerMove={onDragMove}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                className="relative bg-white rounded-xl shadow-2xl border border-slate-300 overflow-hidden select-none cursor-grab active:cursor-grabbing flex items-center justify-center p-4"
+                style={{ width: 340, height: 255 }}
+              >
+                {thumbResult && (
+                  <img
+                    src={thumbResult.dataUrl}
+                    alt="NEET Thumb Impression Preview"
                     draggable={false}
                     className="w-full h-full object-contain pointer-events-none border border-dashed border-slate-300"
                   />
@@ -1019,7 +1518,7 @@ export const NeetStudio: React.FC = () => {
                 </div>
               </div>
             </>
-          ) : (
+          ) : mode === 'signature' ? (
             <>
               <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 space-y-2">
                 <p className="text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
@@ -1067,6 +1566,64 @@ export const NeetStudio: React.FC = () => {
                       onClick={() => setSigTargetKb(kb)}
                       className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
                         sigTargetKb === kb
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-blue-300'
+                      }`}
+                    >
+                      {kb} KB
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="p-3 rounded-xl bg-violet-50/70 border border-violet-200/80 space-y-2">
+                <p className="text-[11px] font-bold text-violet-900 uppercase tracking-wider">
+                  Thumb Impression Guidelines
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="bg-white rounded-lg p-2 border border-violet-100">
+                    <p className="text-[9px] text-violet-500 font-semibold">Dimensions</p>
+                    <p className="text-[11px] font-bold text-slate-900 mt-0.5">300×225</p>
+                  </div>
+                  <div className="bg-white rounded-lg p-2 border border-violet-100">
+                    <p className="text-[9px] text-violet-500 font-semibold">Size</p>
+                    <p className="text-[11px] font-bold text-slate-900 mt-0.5">10–200 KB</p>
+                  </div>
+                  <div className="bg-white rounded-lg p-2 border border-violet-100">
+                    <p className="text-[9px] text-violet-500 font-semibold">Format</p>
+                    <p className="text-[11px] font-bold text-slate-900 mt-0.5">JPG/JPEG</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Target File Size (10–200 KB)
+                  </label>
+                  <span className="font-mono text-xs font-bold text-blue-700">
+                    {thumbTargetKb} KB
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={200}
+                  step={5}
+                  value={thumbTargetKb}
+                  onChange={(e) => setThumbTargetKb(Number(e.target.value))}
+                  className="w-full accent-blue-600"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {[20, 50, 100, 150, 200].map((kb) => (
+                    <button
+                      key={kb}
+                      type="button"
+                      onClick={() => setThumbTargetKb(kb)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
+                        thumbTargetKb === kb
                           ? 'bg-blue-600 text-white border-blue-600'
                           : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-blue-300'
                       }`}

@@ -12,6 +12,7 @@ import {
   UserRound,
   ScanFace,
   Clock,
+  RefreshCw,
 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { LoginScreen } from './components/LoginScreen';
@@ -20,6 +21,7 @@ import { PvcCardStudio } from './components/PvcCardStudio';
 import { PassportStudio } from './components/PassportStudio';
 import { NeetStudio } from './components/NeetStudio';
 import { DocumentStudio } from './components/DocumentStudio';
+import { FileConverterStudio } from './components/FileConverterStudio';
 import { MagicEraserStudio } from './components/MagicEraserStudio';
 import { ToastContainer } from './components/ui/ToastContainer';
 import { ActiveTab, PermissionKey, ServiceType } from './types/app';
@@ -141,6 +143,14 @@ const WorkspaceShell: React.FC = () => {
       service: 'document_studio',
     },
     {
+      id: 'converter',
+      label: 'File Converter',
+      subtitle: 'Merge & Convert Files',
+      icon: <RefreshCw className="w-4 h-4" />,
+      perm: 'document_studio',
+      service: 'document_studio',
+    },
+    {
       id: 'eraser',
       label: 'Magic Eraser',
       subtitle: 'Click Object Remove',
@@ -202,6 +212,13 @@ const WorkspaceShell: React.FC = () => {
         <DocumentStudio />
       ) : (
         <AccessDeniedView moduleName="Document Studio" />
+      );
+    }
+    if (activeTab === 'converter') {
+      return hasServiceAccess('document_studio') ? (
+        <FileConverterStudio />
+      ) : (
+        <AccessDeniedView moduleName="File Converter" />
       );
     }
     return hasServiceAccess('magic_eraser') ? (

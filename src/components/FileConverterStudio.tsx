@@ -15,6 +15,8 @@ import {
   FileSpreadsheet,
   CheckCircle2,
 } from 'lucide-react';
+import { jsPDF } from 'jspdf';
+import { Document, ImageRun, Packer, Paragraph, convertMillimetersToTwip } from 'docx';
 import { ExportFormat } from '../types/app';
 import { useApp } from '../context/AppContext';
 import { fileToDataUrl, loadImageElement, renderPdfPages } from '../lib/imageProcessing';
@@ -194,6 +196,8 @@ export const FileConverterStudio: React.FC = () => {
   const [targetFormat, setTargetFormat] = useState<ExportFormat>('pdf');
   const [pagePreset, setPagePreset] = useState<PagePreset>('a4');
   const [dpi, setDpi] = useState<150 | 300>(300);
+  const [limitFileSize, setLimitFileSize] = useState<boolean>(false);
+  const [targetSizeKb, setTargetSizeKb] = useState<number>(300);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [converting, setConverting] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -375,6 +379,185 @@ export const FileConverterStudio: React.FC = () => {
     return [{ canvas: out, widthMm: maxWm, heightMm: totalHm }];
   };
 
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 150);
+  };
+
+  const canvasToBlobAsync = (c: HTMLCanvasElement, mime: string, q?: number): Promise<Blob> =>
+    new Promise((resolve, reject) => {
+      c.toBlob((b) => (b ? resolve(b) : reject(new Error('Blob failed'))), mime, q);
+    });
+
+  const exportWithTargetSize = async (
+    pages: ExportPage[],
+    format: ExportFormat,
+    baseName: string,
+    maxKb: number,
+    watermark?: string
+  ): Promise<number> => {
+    const maxBytes = Math.max(20, maxKb) * 1024;
+
+    if (format === 'pdf') {
+      const buildPdfBlob = async (quality: number, scale: number): Promise<Blob> => {
+        const first = pages[0];
+        const doc = new jsPDF({
+          orientation: first.widthMm > first.heightMm ? 'landscape' : 'portrait',
+          unit: 'mm',
+          format: [first.widthMm, first.heightMm],
+          compress: true,
+        });
+
+        for (let i = 0; i < pages.length; i++) {
+          const p = pages[i];
+          if (i > 0) {
+            doc.addPage([p.widthMm, p.heightMm], p.widthMm > p.heightMm ? 'landscape' : 'portrait');
+          }
+          const sc = document.createElement('canvas');
+          sc.width = Math.max(120, Math.round(p.canvas.width * scale));
+          sc.height = Math.max(120, Math.round(p.canvas.height * scale));
+          const sctx = sc.getContext('2d')!;
+          sctx.fillStyle = '#FFFFFF';
+          sctx.fillRect(0, 0, sc.width, sc.height);
+          sctx.drawImage(p.canvas, 0, 0, sc.width, sc.height);
+          const dataUrl = sc.toDataURL('image/jpeg', quality);
+          doc.addImage(dataUrl, 'JPEG', 0, 0, p.widthMm, p.heightMm, undefined, 'FAST');
+        }
+        return doc.output('blob');
+      };
+
+      let bestBlob = await buildPdfBlob(0.85, 1);
+      if (bestBlob.size > maxBytes) {
+        let lo = 0.12;
+        let hi = 0.85;
+        let fitted = false;
+        for (let i = 0; i < 6; i++) {
+          const mid = (lo + hi) / 2;
+          const b = await buildPdfBlob(mid, 1);
+          if (b.size <= maxBytes) {
+            bestBlob = b;
+            fitted = true;
+            lo = mid;
+          } else {
+            hi = mid;
+          }
+        }
+        if (!fitted) {
+          for (const scale of [0.75, 0.55, 0.4, 0.28]) {
+            const b = await buildPdfBlob(0.35, scale);
+            bestBlob = b;
+            if (b.size <= maxBytes) break;
+          }
+        }
+      }
+      downloadBlob(bestBlob, `${baseName}.pdf`);
+      return Number((bestBlob.size / 1024).toFixed(1));
+    }
+
+    if (format === 'jpg') {
+      const p = pages[0];
+      let bestBlob = await canvasToBlobAsync(p.canvas, 'image/jpeg', 0.9);
+      if (bestBlob.size > maxBytes) {
+        let lo = 0.1;
+        let hi = 0.9;
+        let fitted = false;
+        for (let i = 0; i < 7; i++) {
+          const mid = (lo + hi) / 2;
+          const b = await canvasToBlobAsync(p.canvas, 'image/jpeg', mid);
+          if (b.size <= maxBytes) {
+            bestBlob = b;
+            fitted = true;
+            lo = mid;
+          } else {
+            hi = mid;
+          }
+        }
+        if (!fitted) {
+          for (const scale of [0.75, 0.55, 0.4, 0.25]) {
+            const sc = document.createElement('canvas');
+            sc.width = Math.max(100, Math.round(p.canvas.width * scale));
+            sc.height = Math.max(100, Math.round(p.canvas.height * scale));
+            sc.getContext('2d')!.drawImage(p.canvas, 0, 0, sc.width, sc.height);
+            bestBlob = await canvasToBlobAsync(sc, 'image/jpeg', 0.35);
+            if (bestBlob.size <= maxBytes) break;
+          }
+        }
+      }
+      downloadBlob(bestBlob, `${baseName}.jpg`);
+      return Number((bestBlob.size / 1024).toFixed(1));
+    }
+
+    if (format === 'docx') {
+      const buildDocxBlob = async (quality: number, scale: number): Promise<Blob> => {
+        const sections = await Promise.all(
+          pages.map(async (p) => {
+            const sc = document.createElement('canvas');
+            sc.width = Math.max(120, Math.round(p.canvas.width * scale));
+            sc.height = Math.max(120, Math.round(p.canvas.height * scale));
+            const sctx = sc.getContext('2d')!;
+            sctx.fillStyle = '#FFFFFF';
+            sctx.fillRect(0, 0, sc.width, sc.height);
+            sctx.drawImage(p.canvas, 0, 0, sc.width, sc.height);
+            const blob = await canvasToBlobAsync(sc, 'image/jpeg', quality);
+            const buf = new Uint8Array(await blob.arrayBuffer());
+            const pxW = Math.round((p.widthMm / 25.4) * 96);
+            const pxH = Math.round((p.heightMm / 25.4) * 96);
+            return {
+              properties: {
+                page: {
+                  size: {
+                    width: convertMillimetersToTwip(p.widthMm),
+                    height: convertMillimetersToTwip(p.heightMm),
+                  },
+                  margin: { top: 0, right: 0, bottom: 0, left: 0 },
+                },
+              },
+              children: [
+                new Paragraph({
+                  children: [
+                    new ImageRun({
+                      data: buf,
+                      transformation: { width: pxW, height: pxH },
+                      type: 'jpg',
+                    }),
+                  ],
+                }),
+              ],
+            };
+          })
+        );
+        return Packer.toBlob(new Document({ sections }));
+      };
+
+      let bestBlob = await buildDocxBlob(0.75, 0.85);
+      if (bestBlob.size > maxBytes) {
+        for (const [q, sc] of [
+          [0.5, 0.7],
+          [0.35, 0.55],
+          [0.25, 0.4],
+        ] as const) {
+          const b = await buildDocxBlob(q, sc);
+          bestBlob = b;
+          if (b.size <= maxBytes) break;
+        }
+      }
+      downloadBlob(bestBlob, `${baseName}.docx`);
+      return Number((bestBlob.size / 1024).toFixed(1));
+    }
+
+    // PNG / TIFF fallback using standard exportPages
+    await exportPages(pages, format, baseName, dpi, watermark);
+    return maxKb;
+  };
+
   const handleConvertAndDownload = async () => {
     if (files.length === 0 || converting) return;
     if (!consumeAccessUse(`File Converter: ${targetFormat.toUpperCase()}`)) return;
@@ -389,7 +572,9 @@ export const FileConverterStudio: React.FC = () => {
           pages = stitchPagesVertically(pages);
         }
         const baseName = `Merged_${files.length}_Files_${Date.now()}`;
-        await exportPages(pages, targetFormat, baseName, dpi, watermark);
+        const finalKb = limitFileSize
+          ? await exportWithTargetSize(pages, targetFormat, baseName, targetSizeKb, watermark)
+          : (await exportPages(pages, targetFormat, baseName, dpi, watermark), null);
 
         logPrintJob({
           jobName: `${baseName}.${targetFormat}`,
@@ -404,18 +589,29 @@ export const FileConverterStudio: React.FC = () => {
         logAudit(
           'Files Merged & Converted',
           'Document Studio',
-          `Merged ${files.length} file(s) into ${baseName}.${targetFormat}`
+          `Merged ${files.length} file(s) into ${baseName}.${targetFormat}${
+            finalKb !== null ? ` (${finalKb} KB)` : ''
+          }`
         );
         pushToast(
           'success',
           'Merged File Downloaded',
-          `${files.length} file(s) combined into ${targetFormat.toUpperCase()}.`
+          `${files.length} file(s) combined into ${targetFormat.toUpperCase()}${
+            finalKb !== null ? ` (${finalKb} KB)` : ''
+          }.`
         );
       } else {
         for (const item of files) {
-          const pages = await buildExportPagesForItems([item]);
+          let pages = await buildExportPagesForItems([item]);
+          if ((targetFormat === 'jpg' || targetFormat === 'png') && pages.length > 1) {
+            pages = stitchPagesVertically(pages);
+          }
           const cleanName = item.name.replace(/\.[^.]+$/, '');
-          await exportPages(pages, targetFormat, cleanName, dpi, watermark);
+          if (limitFileSize) {
+            await exportWithTargetSize(pages, targetFormat, cleanName, targetSizeKb, watermark);
+          } else {
+            await exportPages(pages, targetFormat, cleanName, dpi, watermark);
+          }
         }
 
         logPrintJob({
@@ -790,6 +986,66 @@ export const FileConverterStudio: React.FC = () => {
                 ))}
               </div>
             </div>
+          </div>
+
+          {/* 5. Target File Size */}
+          <div className="space-y-2.5 pt-3 border-t border-slate-100">
+            <label className="flex items-center justify-between text-xs font-semibold text-slate-700 cursor-pointer">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                5. Target Download Size
+              </span>
+              <input
+                type="checkbox"
+                checked={limitFileSize}
+                onChange={(e) => setLimitFileSize(e.target.checked)}
+                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+            </label>
+
+            {limitFileSize ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-600">Max Size (KB)</span>
+                  <input
+                    type="number"
+                    min={20}
+                    max={10240}
+                    value={targetSizeKb}
+                    onChange={(e) => setTargetSizeKb(Math.max(20, Number(e.target.value)))}
+                    className="w-24 px-2 py-1 rounded-lg border border-slate-300 text-xs font-mono font-bold text-blue-700 text-right"
+                  />
+                </div>
+                <input
+                  type="range"
+                  min={50}
+                  max={3000}
+                  step={50}
+                  value={Math.min(3000, targetSizeKb)}
+                  onChange={(e) => setTargetSizeKb(Number(e.target.value))}
+                  className="w-full accent-blue-600"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {[100, 200, 300, 500, 1024, 2048].map((kb) => (
+                    <button
+                      key={kb}
+                      type="button"
+                      onClick={() => setTargetSizeKb(kb)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition-all cursor-pointer ${
+                        targetSizeKb === kb
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-blue-300'
+                      }`}
+                    >
+                      {kb >= 1024 ? `${kb / 1024} MB` : `${kb} KB`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-400">
+                Auto (Best Quality). Enable to set a max KB/MB limit before download.
+              </p>
+            )}
           </div>
         </div>
       </div>

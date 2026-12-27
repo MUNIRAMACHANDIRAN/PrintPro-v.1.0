@@ -309,9 +309,6 @@ export const LoginScreen: React.FC = () => {
                             {acct.badge}
                           </span>
                         </div>
-                        <p className="font-mono text-[11px] text-slate-500 mt-0.5">
-                          {acct.user} / {acct.pass}
-                        </p>
                       </div>
                       <span className="text-[11px] font-semibold text-blue-600">Fill</span>
                     </button>

@@ -220,6 +220,18 @@ export const ALL_PERMISSIONS: PermissionDef[] = [
     category: 'Studio',
   },
   {
+    key: 'neet_studio',
+    label: 'NEET Image Generator',
+    description: '80% Face Coverage photo, signature & thumb impression generator',
+    category: 'Studio',
+  },
+  {
+    key: 'file_converter',
+    label: 'File Converter & PDF Merger',
+    description: 'Merge multiple files into PDF/Word or convert formats with target size',
+    category: 'Studio',
+  },
+  {
     key: 'magic_eraser',
     label: 'Magic Eraser',
     description: 'Use object-click auto eraser, background removal & restoration brushes',

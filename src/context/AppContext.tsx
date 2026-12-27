@@ -276,11 +276,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ) {
         return true;
       }
-      if (!currentUser.allowedServices.includes(service)) return false;
-      // Non-admin users explicitly granted neet_studio or file_converter by Admin
+      // For NEET & File Converter: disabled by default for non-admin; enabled if granted via Role RBAC Matrix OR per-user allowedServices
       if (service === 'neet_studio' || service === 'file_converter') {
-        return true;
+        return (
+          currentRole.permissions.includes(service as PermissionKey) ||
+          currentUser.allowedServices.includes(service)
+        );
       }
+      if (!currentUser.allowedServices.includes(service)) return false;
       if (service === 'passport_studio') {
         return currentRole.permissions.includes('document_studio') || currentRole.permissions.includes('pvc_studio');
       }

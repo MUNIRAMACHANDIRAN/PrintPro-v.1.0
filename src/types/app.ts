@@ -1,6 +1,8 @@
 export type PermissionKey =
   | 'pvc_studio'
   | 'document_studio'
+  | 'neet_studio'
+  | 'file_converter'
   | 'magic_eraser'
   | 'export_files'
   | 'printer_settings'
